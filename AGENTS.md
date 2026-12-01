@@ -126,6 +126,24 @@ reclaim disk space immediately using our cleanup script:
 
 ## 3. Tips for Specific Workflows
 
+### Core SDK Upstream CL Gate
+
+Before designing, rebasing, or mailing an upstream `dart-lang/sdk` CL:
+
+- **Prior-Art & Open-CL Search**: Search open `dart-lang/sdk` issues
+  (`gh issue list -R dart-lang/sdk --state open --search "<topic>"`) and open
+  Gerrit CLs touching the target path before coding and again before rebasing.
+- **Origin Intent & Symmetry**: Run `git log -S <symbol> -p` on modified
+  internals, audit sibling directions (e.g., `from*` vs. `to*`), and check
+  in-tree `benchmarks/` before scoping one-way changes.
+- **Existing-Suite & Test-Budget Audit**: Inspect existing and disabled tests
+  under `tests/{corelib,language,lib,web}/` first. Keep perf/refactor tests
+  minimal (`~40–80` lines covering new algorithm boundaries); keep bug-fix tests
+  concise and failing-without-fix.
+- **Owner Alignment & Commit Hygiene**: Align with owning subteam reviewers
+  before mailing `> 300`-LOC or invasive optimization CLs; omit
+  `"agent authored"` boilerplate from commit messages and Gerrit replies.
+
 ### Wasm / dart2wasm & VM Build Targets
 
 If your task involves WebAssembly, `dart2wasm`, or building local SDK binaries:
