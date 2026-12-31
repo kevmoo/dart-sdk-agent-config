@@ -57,15 +57,50 @@ defang_origin_pushurl() {
     fi
 }
 
-# Function: Run gclient sync in a worktree and always re-defang origin push URL.
+# Function: Strip bundled npm from CIPD emsdk Node toolchains.
+# Emscripten (emcc) only invokes bin/node; removing bundled npm and bin/{npm,npx}
+# removes outdated transitive packages without affecting builds.
+strip_emsdk_npm() {
+    local worktree="$1"
+    local emsdk_node_dir="$worktree/third_party/emsdk/node"
+    [ -d "$emsdk_node_dir" ] || return 0
+
+    local stripped=0
+    local node_ver_dir
+    for node_ver_dir in "$emsdk_node_dir"/*; do
+        [ -d "$node_ver_dir" ] && [ ! -L "$node_ver_dir" ] || continue
+        local found=0
+        if [ -e "$node_ver_dir/lib/node_modules/npm" ] || [ -L "$node_ver_dir/lib/node_modules/npm" ]; then
+            rm -rf "$node_ver_dir/lib/node_modules/npm"
+            found=1
+        fi
+        local shim
+        for shim in npm npx; do
+            if [ -e "$node_ver_dir/bin/$shim" ] || [ -L "$node_ver_dir/bin/$shim" ]; then
+                rm -f "$node_ver_dir/bin/$shim"
+                found=1
+            fi
+        done
+        if [ "$found" -ne 0 ]; then
+            stripped=$((stripped + 1))
+        fi
+    done
+    if [ "$stripped" -gt 0 ]; then
+        echo "🧹 Stripped bundled npm from $stripped emsdk Node toolchain(s)."
+    fi
+}
+
+# Function: Run gclient sync in a worktree, always re-defang origin push URL,
+# and strip bundled npm from any CIPD emsdk Node toolchains.
 run_gclient_sync() {
     local worktree="$1"
     local rc=0
     (
-        trap 'defang_origin_pushurl "$worktree"' EXIT
+        trap 'defang_origin_pushurl "$worktree"; strip_emsdk_npm "$worktree"' EXIT
         cd "$worktree" && gclient sync -D --no-history
     ) || rc=$?
     defang_origin_pushurl "$worktree"
+    strip_emsdk_npm "$worktree"
     return "$rc"
 }
 
@@ -107,6 +142,18 @@ verify_toolchain() {
             echo "❌ Unsafe origin push URL ('$origin_pushurl'); expected 'no_push'."
             missing=1
         fi
+    fi
+    if [ -d "$worktree/third_party/emsdk/node" ]; then
+        local node_ver_dir
+        for node_ver_dir in "$worktree/third_party/emsdk/node"/*; do
+            [ -d "$node_ver_dir" ] && [ ! -L "$node_ver_dir" ] || continue
+            if [ -e "$node_ver_dir/lib/node_modules/npm" ] || [ -L "$node_ver_dir/lib/node_modules/npm" ] || \
+               [ -e "$node_ver_dir/bin/npm" ] || [ -L "$node_ver_dir/bin/npm" ] || \
+               [ -e "$node_ver_dir/bin/npx" ] || [ -L "$node_ver_dir/bin/npx" ]; then
+                echo "❌ Unstripped emsdk bundled npm found in: $node_ver_dir"
+                missing=1
+            fi
+        done
     fi
 
     if [ "$missing" -ne 0 ]; then
